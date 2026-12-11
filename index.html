@@ -21,7 +21,7 @@ canvas{display:block}
 <p style="opacity:.75">Les jeux de TIGROU — gratuits, direct dans le navigateur</p>
 <div onclick="document.getElementById('cgames').remove()" style="cursor:pointer;max-width:320px;margin:30px auto;background:#171a17;border:1px solid #2a2f2a;border-radius:16px;overflow:hidden;text-align:left">
 <div style="height:150px;display:grid;place-items:center;font-size:72px;background:linear-gradient(135deg,#1d3b24,#3aa35a)">👻</div>
-<div style="padding:16px"><h2 style="margin:0">Singes Sauvages</h2><p style="opacity:.8;font-size:14px;line-height:1.4">Un des singes est un shapeshifter. Vote la Cave ou les Backrooms, cache-toi… ou deviens le monstre : mains et tronçonneuse. Jouable seul avec des bots.</p></div>
+<div style="padding:16px"><h2 style="margin:0">Singes Sauvages</h2><p style="opacity:.8;font-size:14px;line-height:1.4">Un des singes est un shapeshifter. Vote la Cave ou les Backrooms, cache-toi… ou deviens le monstre : mains et tronçonneuse. En ligne avec tes potes (code de partie) ou seul avec des bots.</p></div>
 <div style="margin:0 16px 16px;padding:12px;text-align:center;border-radius:10px;background:#3aa35a;color:#fff;font-weight:800">▶ JOUER</div></div>
 <p style="opacity:.5;font-size:13px">© C Games — fait par TIGROU</p></div>
 <style>
@@ -65,11 +65,14 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #atk{position:absolute;right:28px;bottom:130px;width:96px;height:96px;border-radius:50%;background:#ff3b30cc;color:#fff;font:20px "Lilita One";pointer-events:auto;box-shadow:0 5px 0 #7a1510}
 </style>
 <div id="hud"><div class="tl" id="tl"></div><div class="tr" id="tr"></div><div id="msg"><div id="big"></div><div id="sub"></div></div><div id="cross"></div><div id="tip"></div><button id="botbtn" hidden style="position:fixed;z-index:50;left:50%;top:calc(30% + 120px);transform:translateX(-50%);pointer-events:auto">JOUER AVEC DES BOTS</button><div id="grabbar"><i id="grabfill"></i></div></div>
+<div id="codebox" hidden style="position:fixed;top:58px;left:50%;transform:translateX(-50%);z-index:40;background:#000a;color:#7dff5a;font:26px 'Lilita One',sans-serif;padding:6px 18px;border-radius:12px;pointer-events:none"></div>
 <div id="flash"></div>
 <div id="touch"><div id="joy"><div id="knob"></div></div><button id="atk">ATTAQUE</button><button id="jmp">SAUT</button></div>
 <div id="start"><div><h1>SINGES SAUVAGES</h1>
 <p>Jeu à plusieurs (2 à 5 joueurs). Dans le lobby, marchez sur un portail pour voter : <b>CAVE</b> ou <b>BACKROOMS</b>. Un joueur au hasard devient le <b>shapeshifter</b> : il ressemble à un singe, se transforme en monstre avec <b>E</b> et vise la <b>tête</b>, un <b>bras</b> ou le <b>ventre</b>. Les autres doivent survivre 150 secondes.</p>
 <div class="row"><button id="go" disabled>CHARGEMENT…</button><button id="opt" class="alt">PARAMÈTRES</button></div>
+<div class="row" id="online"><button id="create" class="alt" disabled>CRÉER UNE PARTIE EN LIGNE</button><input id="codein" inputmode="numeric" maxlength="4" placeholder="CODE" style="width:110px;font:24px 'Lilita One';text-align:center;border-radius:12px;border:3px solid #7dff5a;background:#1a1030;color:#fff;padding:8px"><button id="join" class="alt" disabled>REJOINDRE</button></div>
+<div id="netmsg" style="min-height:22px;color:#ffd75a;font-weight:700"></div>
 <div class="keys"><span><b>ZQSD</b> / <b>WASD</b> / flèches : bouger</span><span><b>Souris</b> : regarder</span><span><b>Clic</b> : attaquer</span><span><b>Maj</b> : courir</span><span><b>Espace</b> : sauter (aussi contre les murs)</span><span><b>E</b> : se transformer / se camoufler</span><span><b>1</b> / <b>2</b> / molette : inventaire</span><span><b>Clic droit</b> : lâcher</span><span><b>Échap</b> : pause</span></div></div></div>
 <div id="pause" hidden><div class="panel"><h2>PAUSE</h2>
 <button id="resume">REPRENDRE</button>
@@ -194,7 +197,7 @@ function makeMonkey(hex){
   const proxy = (b, r, y, part) => { const p = new R.Mesh(new R.SphereGeometry(r, 8, 6), hitMat); p.position.y = y; p.userData.part = part; b.add(p); };
   proxy(bones.tete, .24, .12, 'head');
   proxy(bones.dos, .27, .05, 'body'); proxy(bones.bassin, .25, .12, 'body');
-  for (const [k, part] of [['L', 'armL'], ['R', 'armR']]){ proxy(bones['bras' + k], .1, .2, part); proxy(bones['bras' + k], .1, .38, part); proxy(bones['av' + k], .09, .15, part); proxy(bones['av' + k], .1, .35, part); }
+  for (const [k, part] of [['L', 'armL'], ['R', 'armR']]){ proxy(bones['bras' + k], .16, .15, part); proxy(bones['bras' + k], .16, .35, part); proxy(bones['av' + k], .15, .15, part); proxy(bones['av' + k], .16, .38, part); proxy(bones['av' + k], .15, .58, part); }
   root.userData = {model, inner, bones, mixer, acts, cur: null, fur, hex, lost: {}, last: performance.now()/1000, idleT: 0};
   play(root, 'Idle');
   return root;
@@ -470,9 +473,38 @@ async function connect(){
   } catch(e){}
 }
 let sendT = 0;
+/* ---------- en ligne avec un code (PeerJS) ---------- */
+function loadPeerJS(){ return window.Peer ? Promise.resolve() : new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'; sc.onload = res; sc.onerror = () => rej(new Error('peerjs')); document.head.appendChild(sc); }); }
+function goOnline(code, host){
+  return loadPeerJS().then(() => new Promise((res, rej) => {
+    const id = 'cgames-singes-sauvages-' + code;
+    if (NET.peer) try { NET.peer.destroy(); } catch(e){}
+    NET.conns = new Map(); NET.local.clear();
+    const onData = (conn, d) => { if (!d || !d.peer || d.peer === NET.me) return;
+      if (d.bye) NET.local.delete(d.peer); else NET.local.set(d.peer, {pr: d.pr, t: Date.now()});
+      if (host){ conn.peerName = d.peer; for (const c of NET.conns.values()) if (c !== conn && c.open) c.send(d); } };
+    const peer = host ? new Peer(id, window.PEER_OPTS || {}) : new Peer(window.PEER_OPTS || {}); NET.peer = peer; let ok = false;
+    peer.on('error', e => { if (!ok) rej(e); else if (!host && e.type == 'peer-unavailable') say('PARTIE INTROUVABLE', '', 3); });
+    peer.on('open', () => {
+      if (host){
+        peer.on('connection', conn => { NET.conns.set(conn.connectionId, conn); conn.on('data', d => onData(conn, d));
+          conn.on('close', () => { NET.conns.delete(conn.connectionId); if (conn.peerName){ NET.local.delete(conn.peerName); for (const c of NET.conns.values()) if (c.open) c.send({peer: conn.peerName, bye: 1}); } }); });
+        ok = true; res();
+      } else {
+        const conn = peer.connect(id, {reliable: true}); NET.conns.set('hote', conn);
+        const to = setTimeout(() => { if (!ok) rej(new Error('introuvable')); }, 9000);
+        conn.on('open', () => { ok = true; clearTimeout(to); res(); });
+        conn.on('data', d => onData(conn, d));
+        conn.on('close', () => { NET.local.clear(); say('L\'HÔTE A QUITTÉ', 'La partie en ligne est finie', 4); });
+      }
+    });
+  })).then(() => { NET.mode = 'enligne'; NET.code = code; if (NET.bc){ try { NET.bc.close(); } catch(e){} NET.bc = null; }
+    addEventListener('beforeunload', () => { for (const c of NET.conns.values()) if (c.open) c.send({peer: NET.me, bye: 1}); }); });
+}
 function sendPresence(pr, force){
   NET.mine = pr; sendT -= 1;
   if (NET.mode == 'room') NET.room.presence({s: pr}).catch(() => {});
+  else if (NET.mode == 'enligne'){ const m = {peer: NET.me, pr}; for (const c of NET.conns.values()) if (c.open) c.send(m); }
   else if (NET.bc) NET.bc.postMessage({peer: NET.me, pr});
 }
 function others(){ return realOthers().concat(BOTS.map(b => ({peer: b.peer, pr: b.pr, bot: true}))); }
@@ -729,7 +761,7 @@ function thirdPerson(p, dist, h){
   const back = new R.Vector3(Math.sin(G.yaw)*Math.cos(G.pitch), -Math.sin(G.pitch), Math.cos(G.yaw)*Math.cos(G.pitch)).multiplyScalar(dist);
   camera.position.copy(p).add(new R.Vector3(0, h, 0)).add(back); collide(camera.position, .25); camera.lookAt(p.x, p.y + 1, p.z);
 }
-const ray = new R.Raycaster(); let aim = null;
+const ray = new R.Raycaster(); let aim = null; window.__getAim = () => aim;
 function updateGame(dt){
   ME.tfCD = Math.max(0, ME.tfCD - dt);
   const ceil = G.world == 'cave' ? 2.1 : .9;
@@ -777,7 +809,9 @@ function updateGame(dt){
     const targets = [];
     for (const [peer, a] of AV){ const pr = (others().find(o => o.peer == peer) || {}).pr; if (!pr || pr.al === 0 || pr.k !== ME.k || !a.m.visible) continue;
       a.m.traverse(o => { if (o.isMesh && o.userData.part) targets.push(o); }); }
-    const hit = ray.intersectObjects(targets, false)[0]; aim = null;
+    const hits = ray.intersectObjects(targets, false); let hit = hits[0]; aim = null;
+    if (hit){ const pk = o => { while (o && !o.userData.peer) o = o.parent; return o; }, p0 = pk(hit.object);
+      const arm = hits.find(h => /^arm/.test(h.object.userData.part) && pk(h.object) === p0 && h.distance < hit.distance + .6 && h.object.getWorldScale(new R.Vector3()).x > .01); if (arm) hit = arm; }
     if (hit){ let o = hit.object; while (o && !o.userData.peer) o = o.parent; if (o) aim = {peer: o.userData.peer, part: hit.object.userData.part}; }
     $('cross').classList.toggle('on', !!aim);
     $('tip').textContent = !aim ? '' : ME.item == 'saw' ? ({head: 'TRONÇONNER LA TÊTE', armL: 'TRONÇONNER LE BRAS', armR: 'TRONÇONNER LE BRAS', body: 'COUPER EN 2'})[aim.part] : ME.hold ? (aim.peer === ME.hold ? ({head: 'ARRACHER LA TÊTE', armL: 'ARRACHER LE BRAS', armR: 'ARRACHER LE BRAS', body: 'DÉCHIRER EN 2'})[aim.part] : '') : 'ATTRAPER';
@@ -885,6 +919,7 @@ function loop(now){
     updateBots(paused ? 0 : dt); updateAvatars(dt); updateParts(dt);
     if (G.torches && G.torches.length && G.state != 'lobby'){ const src = camera.position; const near = lights.slice().sort((a, b) => a.getWorldPosition(new R.Vector3()).distanceTo(src) - b.getWorldPosition(new R.Vector3()).distanceTo(src)).slice(0, G.torches.length);
       G.torches.forEach((pl, i) => { if (near[i]){ near[i].getWorldPosition(pl.position); pl.position.y -= G.world == 'cave' ? 0 : .4; } if (G.world == 'cave') pl.intensity = 2 + .5*Math.sin(G.t*17 + i*3) + .3*Math.sin(G.t*7 + i); }); }
+    { const cb = $('codebox'), sh = !!NET.code && G.state == 'lobby'; if (cb.hidden == sh) cb.hidden = !sh; }
     netT -= dt;
     if (netT <= 0 && NET.me){ netT = 1/15;
       const r2 = x => Math.round(x*100)/100;
@@ -907,11 +942,31 @@ files.forEach(([k, v]) => { try { loader.parse(b64(window[v]), '', g => { ASSETS
 const netReady = connect();
 function ready(){
   RNG = mulberry(7); buildLobby(); RNG = Math.random; ME.m = makeMonkey(COLORS[0][1]); scene.add(ME.m);
-  $('go').disabled = false; $('go').textContent = 'JOUER';
+  $('go').disabled = false; $('go').textContent = 'JOUER'; $('create').disabled = $('join').disabled = false;
 }
 requestAnimationFrame(loop);
 $('go').onclick = async () => { audio(); $('start').hidden = true; try { renderer.domElement.requestPointerLock(); } catch(e){}
   $('go').disabled = true; await netReady; enterLobby(); };
+netReady.then(() => { if (NET.mode == 'room') $('online').hidden = true; });
+async function startOnline(host){
+  const msg = $('netmsg'); let code = ($('codein').value || '').replace(/\D/g, '');
+  if (!host && code.length != 4){ msg.textContent = 'Tape le code à 4 chiffres de ton copain'; return; }
+  $('create').disabled = $('join').disabled = $('go').disabled = true; msg.textContent = host ? 'Création de la partie…' : 'Connexion à la partie ' + code + '…';
+  await netReady;
+  for (let tries = 0; ; tries++){
+    if (host) code = String(1000 + Math.floor(Math.random()*9000));
+    try { await goOnline(code, host); break; }
+    catch(e){ if (host && tries < 4 && e && e.type == 'unavailable-id') continue;
+      msg.textContent = host ? 'Impossible de créer la partie (connexion internet ?)' : 'Partie ' + code + ' introuvable. Vérifie le code.';
+      $('create').disabled = $('join').disabled = $('go').disabled = false; return; }
+  }
+  msg.textContent = ''; $('codebox').textContent = 'CODE DE LA PARTIE : ' + code; $('codebox').hidden = false;
+  audio(); $('start').hidden = true; try { renderer.domElement.requestPointerLock(); } catch(e){}
+  enterLobby(); if (host) say('PARTIE CRÉÉE', 'Donne le code ' + code + ' à tes copains', 6);
+}
+$('create').onclick = () => startOnline(true);
+$('join').onclick = () => startOnline(false);
+$('codein').addEventListener('keydown', e => { e.stopPropagation(); if (e.key == 'Enter') startOnline(false); });
 window.__unpause = () => { paused = false; $("pause").hidden = true; }; window.__dbg = () => ({fpatk: FP && FP.atk, form: ME.form, paused, aim}); window.__G = G; window.__ME = ME; window.__NET = NET; window.__H = () => H; window.__HL = hostLocal;
 }
 </script>
